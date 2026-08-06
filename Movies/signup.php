@@ -1,83 +1,75 @@
 <?php
-require 'db-config.php';
+declare(strict_types=1);
+
+require_once __DIR__ . '/includes/auth.php';
+
+$pageTitle = 'Sign up';
 $error = '';
-$success = '';
 
-if ($_SERVER['REQUEST_METHOD'] == 'POST'){
-    $user_name = trim($_POST['user_name']);
-    $user_email = trim($_POST['email_address']);
-    $password = $_POST['password'];
-    $cpassword = $_POST['cpassword'];
+if (is_logged_in()) {
+    redirect(BASE_URL . '/index.php');
+}
 
-    if($password!==$cpassword){
-        $error = "Password do not Match";
-    } elseif (strlen($password) < 8){
-        $error = "Password must be 8 characters long";
-    } elseif (empty($user_name) || empty($user_email)){
-        $error = "Username and Email cannot be empty";
+if (is_post()) {
+    verify_csrf();
+    $username = post_string('username');
+    $email = post_string('email');
+    $password = (string) ($_POST['password'] ?? '');
+    $confirm = (string) ($_POST['confirm'] ?? '');
+
+    if ($username === '' || $email === '') {
+        $error = 'Username and email are required.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Please enter a valid email address.';
+    } elseif ($password !== $confirm) {
+        $error = 'Passwords do not match.';
+    } elseif ($msg = validate_password($password)) {
+        $error = $msg;
+    } elseif (!preg_match('/^[a-zA-Z0-9_]{3,50}$/', $username)) {
+        $error = 'Username must be 3–50 characters (letters, numbers, underscore).';
     } else {
-        $hashed_pass = password_hash($password, PASSWORD_DEFAULT);
-
         try {
-            $sql = $pdo->prepare("INSERT INTO user (username, email_address, password) VALUES (?,?,?)");
-            $sql->execute([$user_name, $user_email, $hashed_pass]);
-            $success = "Created account successfully";
-            
+            $stmt = db()->prepare('INSERT INTO users (username, email, password, role) VALUES (?, ?, ?, ?)');
+            $stmt->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT), 'user']);
+            flash('success', 'Account created. Please log in.');
+            redirect(BASE_URL . '/login.php');
         } catch (PDOException $e) {
-            if ($e->getCode() == 23000){
-                $error = "Username and Email already exists";
-            }
-            else{
-                $error = "An error occurred. Please try again";
+            if ((int) $e->getCode() === 23000) {
+                $error = 'Username or email already exists.';
+            } else {
+                $error = 'Could not create account. Please try again.';
             }
         }
     }
 }
 
+require __DIR__ . '/includes/header.php';
 ?>
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Bootstrap demo</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
-    <?php include 'templates/header.php'; ?>
-  </head>
-  
-  <body>
-<div class="container">
-        <form action="" method="post">
-            <h2 class="text-center my-4">Signup to Website</h2>
-            <?php if($error) : ?>
-            <p style="color:red;" class="text-center"><?php echo ($error);?>
-                <?php endif; ?>
 
-                <?php if($success) :?>
-                    <p style = "color:green;" class = "text-center"><?php echo ($success);?>
-                    <?php endif; ?>
-            <div class="mb-3">
-                <label for="exampleFormControlInput1" class="form-label">Username</label>
-                <input type="text" class="form-control" id="exampleFormControlInput1" name="user_name">
-            </div>
-            <div class="mb-3">
-                <label for="exampleFormControlInput1" class="form-label">Email Address</label>
-                <input type="email" class="form-control" id="exampleFormControlInput2" name="email_address">
-            </div>
-            <div class="mb-3">
-                <label for="exampleFormControlInput1" class="form-label">Password</label>
-                <input type="password" class="form-control" id="exampleFormControlInput3" name="password">
-            </div>
-            <div class="mb-3">
-                <label for="exampleFormControlInput1" class="form-label">Confirm Password</label>
-                <input type="password" class="form-control" id="exampleFormControlInput4" name="cpassword">
-            </div>
-            <div class="col-auto">
-                <button type="submit" class="btn btn-primary mb-3" name="submit">Signup</button>
-            </div>
-        </form>
-    
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
-  </body>
-  <?php include 'templates/footer.php';?>
-</html>
+<div class="auth-card">
+    <h1>Sign up</h1>
+    <?php if ($error): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
+    <form method="post" novalidate>
+        <?= csrf_field() ?>
+        <div class="form-group">
+            <label for="username">Username</label>
+            <input class="form-control" type="text" id="username" name="username" required value="<?= e(post_string('username')) ?>" autocomplete="username">
+        </div>
+        <div class="form-group">
+            <label for="email">Email</label>
+            <input class="form-control" type="email" id="email" name="email" required value="<?= e(post_string('email')) ?>" autocomplete="email">
+        </div>
+        <div class="form-group">
+            <label for="password">Password</label>
+            <input class="form-control" type="password" id="password" name="password" required minlength="8" autocomplete="new-password">
+        </div>
+        <div class="form-group">
+            <label for="confirm">Confirm password</label>
+            <input class="form-control" type="password" id="confirm" name="confirm" required minlength="8" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%">Create account</button>
+    </form>
+    <p class="text-center muted" style="margin-top:1rem">Already have an account? <a href="<?= e(BASE_URL) ?>/login.php">Login</a></p>
+</div>
+
+<?php require __DIR__ . '/includes/footer.php'; ?>
